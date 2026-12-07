@@ -230,5 +230,33 @@ action=async function(a,b={dataset:{}}){if(!a.startsWith('ip-'))return oldAction
 document.addEventListener('click',ev=>{const b=ev.target.closest('[data-ip-apply]');if(!b||!isAdmin()||ui.page!=='individual-plans')return;ev.preventDefault();ev.stopPropagation();try{ipApply(Number(b.dataset.ipApply),true)}catch(err){console.error(err);toast('Nepavyko pritaikyti rekomendacijos: '+err.message)}},true);
 document.addEventListener('change',ev=>{const x=ev.target;if(!isAdmin()||ui.page!=='individual-plans')return;if(x.id==='ip-occ-week'){occWeek=x.value||TODAY;render();return}if(x.id.startsWith('ip-s-level-')){try{ipApply(Number(x.id.slice('ip-s-level-'.length)))}catch(err){console.error(err);toast('Nepavyko užpildyti rekomendacijos: '+err.message)}return}if(x.id==='ip-rule-index'){ipRuleIndex=Number(x.value);render();return}if(x.id==='ip-rule-level'){ipRuleLevel=x.value||'Dalinė pagalba';render();return}const map={'ip-query':v=>query=v,'ip-kind':v=>kind=v||'all','ip-branch':v=>branch=v||'all','ip-owner-filter':v=>owner=v||'all','ip-month':v=>month=v||TODAY.slice(0,7)};if(map[x.id]){map[x.id](x.value);render()}});
 state();
+
+function seedOccupationDecember(){
+ const z=state();if(z.demoOccupationDecember2026)return;
+ const workers=db.employees.filter(e=>e.active),fields=isgpFields({});
+ const scenarios=[
+ {ability:'Atmintis',activity:'Pritaikyti galvosūkiai',goal:'Palaikyti atmintį ir dėmesį',days:[0,2,4],time:'10:00',minutes:30,type:'Grupinis',place:'Užimtumo salė',worker:0},
+ {ability:'Laisvalaikis',activity:'Rankdarbiai',goal:'Palaikyti smulkiosios motorikos gebėjimus ir saviraišką',days:[1,3],time:'11:00',minutes:45,type:'Grupinis',place:'Užimtumo salė',worker:1},
+ {ability:'Bendravimas su kitais',activity:'Stalo žaidimai',goal:'Skatinti bendravimą su kitais gyventojais',days:[0,3],time:'14:00',minutes:30,type:'Grupinis',place:'Poilsio kambarys',worker:0},
+ {ability:'Vaikščiojimas',activity:'Pritaikytas pasivaikščiojimas',goal:'Palaikyti judėjimo savarankiškumą',days:[0,1,2,3,4],time:'15:00',minutes:20,type:'Individualus',place:'Lauko teritorija',worker:2},
+ {ability:'Laisvalaikis',activity:'Muzikinė veikla',goal:'Skatinti saviraišką ir dalyvavimą mėgstamoje veikloje',days:[4],time:'11:00',minutes:45,type:'Grupinis',place:'Užimtumo salė',worker:1},
+ {ability:'Informacijos supratimas',activity:'Laikraščių skaitymas ir aptarimas',goal:'Palaikyti orientaciją ir bendravimą',days:[1,4],time:'09:30',minutes:30,type:'Grupinis',place:'Biblioteka',worker:0}
+ ];
+ const clients=db.clients.filter(c=>c.active&&!z.records.some(p=>p.clientId===c.id));
+ let count=0;for(const c of clients.slice(0,12)){
+ if(suspension(c,'2026-12-07'))continue;
+ const local=workers.filter(e=>e.branchId===c.branchId);if(!local.length)continue;
+ const id=uid(),i=count++,p={id,root:id,number:'ISGP-DEMO-2026-'+String(i+1).padStart(3,'0'),version:1,clientId:c.id,type:'carehome',owner:local[0].id,from:'2026-12-01',review:'2027-01-31',status:'Aktyvus',info:'Demonstracinis individualus socialinės globos planas. Duomenys išgalvoti.',questions:z.settings.questions.slice(),healthFields:z.settings.health.slice(),assessment:{},health:{},socialFields:fields,socialAssessment:{},assessmentDate:'2026-12-01',lines:[],results:{},reviews:[],occupationResults:[],history:[],aware:'yes',familyAware:'na',demoOccupation:true};
+ const picked=[scenarios[i%6],scenarios[(i+2)%6],scenarios[(i+4)%6]];
+ for(const x of picked){const f=fields.find(f=>f.name===x.ability);if(!f)continue;const level=i%3===0?'Reikia paskatinimo':'Dalinė pagalba',rec=ipRec(f,level),a=p.socialAssessment[f.key]||(p.socialAssessment[f.key]={level,strength:'Dalyvauja pagal savo galimybes.',wish:'Pageidauja pasirinktos veiklos.',need:rec.need,help:rec.help,interest:'',activities:[]});a.activities.push(x.activity);a.interest=a.activities.join('; ');
+ const employee=local[x.worker%local.length],l={id:uid(),sourceKey:f.key,problem:f.name,diagnosis:rec.need,goal:x.goal,procedure:x.activity,reason:'Demonstracinis poreikių vertinimas',criteria:'Dalyvauja pagal gebėjimus; stebimas įsitraukimas ir pagalbos lygis.',activity:x.activity,serviceId:c.services?.[0]||'',days:'weekly',occDays:x.days,time:x.type==='Individualus'?String(15+Math.floor(i/3)%2).padStart(2,'0')+':'+String((i%3)*20).padStart(2,'0'):x.time,minutes:x.minutes,employeeId:employee.id,occType:x.type,occPlace:x.place,draftGenerated:false};p.lines.push(l);
+ for(let d=1;d<=6;d++){const date='2026-12-'+String(d).padStart(2,'0');if(date>=TODAY||!x.days.includes((new Date(date+'T12:00Z').getUTCDay()+6)%7))continue;p.occupationResults.push({id:uid(),lineId:l.id,date,activity:x.activity,status:(d+i)%5===0?'Dalyvavo iš dalies':'Dalyvavo',engagement:(d+i)%3===0?'Vidutinis':'Aktyvus',help:level,note:'Demonstracinis rezultatas: veikla pritaikyta pagal asmens gebėjimus.',employeeId:employee.id,at:date+'T16:00:00Z'})}
+ }
+ log(p,'Sukurtas demonstracinis ISGP ir užimtumo planas');z.records.push(p);
+ }
+ z.demoOccupationDecember2026=true;persist();
+}
+
+seedOccupationDecember();
 render();
 })();
