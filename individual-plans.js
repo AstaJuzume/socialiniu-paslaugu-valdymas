@@ -149,9 +149,43 @@ function generate(p){
  db.visits.push(...pending);save();showModal('Generavimo rezultatas','<p>Sukurta vizitų: '+pending.length+'</p><p>Praleista dėl neatitikimų: '+skipped.length+'</p>'+[...new Set(skipped)].slice(0,10).map(x=>'<p>'+esc(x)+'</p>').join(''),button('Uždaryti','close'));
 }
 navItems.push(['individual-plans','file','Individualūs planai']);
+
+let combinedMode='care',combinedGroup='employee';
+function combinedEvents(days){
+ const rows=[],plans=visible().filter(p=>!medical(p)&&p.status==='Aktyvus');
+ if(combinedMode==='all')for(const v of filteredVisits().filter(v=>days.includes(v.date)))rows.push({key:v.id,date:v.date,time:v.start,end:v.end,minutes:planned(v)*60,name:S(v.serviceId)?.name||'Vizitas',worker:v.employeeId,people:[{clientId:v.clientId}],type:'care',visit:v});
+ const group=new Map();
+ for(const p of plans){if(ui.client&&ui.client!==p.clientId)continue;for(const l of p.lines.filter(l=>l.activity)){
+ if(ui.employee&&ui.employee!==l.employeeId||ui.service&&ui.service!==l.serviceId)continue;
+ for(const date of days){if(date<p.from||date>p.review||!occDays(l).includes((new Date(date+'T12:00Z').getUTCDay()+6)%7))continue;
+ const participant={clientId:p.clientId,planId:p.id,lineId:l.id,goal:l.goal,result:occRecord(p,l,date)?.status||''};
+ const key=l.occType==='Grupinis'?[C(p.clientId)?.branchId,l.activity,date,l.time,l.minutes,l.employeeId,l.occPlace].join('|'):p.id+'|'+l.id+'|'+date;
+ let x=group.get(key);if(!x){x={key,date,time:l.time||'10:00',minutes:l.minutes||30,name:l.activity,worker:l.employeeId,place:l.occPlace||'',type:'occupation',group:l.occType==='Grupinis',people:[]};group.set(key,x)}x.people.push(participant);
+ }}}
+ for(const x of group.values()){if(ui.search&&!([x.name,E(x.worker)?.name,...x.people.map(y=>C(y.clientId)?.name)].join(' ').toLowerCase().includes(ui.search.toLowerCase())))continue;rows.push(x)}
+ return rows.sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time));
+}
+function combinedTabs(){return '<div class="ip-toolbar" style="margin:12px 0">'+tabs([['all','Visos veiklos'],['care','Priežiūra'],['occupation','Užimtumas']],combinedMode,'ip-combined-mode')+'</div>'}
+function combinedCalendar(){
+ if(combinedMode==='care')return combinedTabs()+oldCalendarIP();
+ const days=calendarDates(),events=combinedEvents(days),groups=new Map();
+ for(const x of events){const keys=combinedGroup==='client'?[...new Set(x.people.map(y=>y.clientId))]:[combinedGroup==='activity'?x.name:x.worker||''];for(const key of keys){if(!groups.has(key))groups.set(key,[]);groups.get(key).push(x)}}
+ const groupName=k=>combinedGroup==='activity'?k:combinedGroup==='client'?C(k)?.name||'Nepriskirta':E(k)?.name||'Nepriskirta';
+ const controls='<div class="ip-toolbar">'+button('←','prev-week')+button('Šiandien','today-week')+button('→','next-week')+input('calendarDate',ui.calendarDate||TODAY,'date')+'<div class="tabs">'+[['day','Diena'],['week','Savaitė'],['month','Mėnuo']].map(([key,n])=>'<button data-action="cal-view" data-view="'+key+'" class="'+(ui.view===key?'active':'')+'">'+n+'</button>').join('')+'</div></div><div class="ip-toolbar">'+tabs([['employee','Pagal darbuotojus'],['client','Pagal gyventojus'],['activity','Pagal veiklas']],combinedGroup,'ip-combined-group')+commonFilters()+'</div>';
+ const renderEvent=x=>'<button type="button" class="btn secondary" style="display:block;width:100%;margin:3px 0;text-align:left;white-space:normal;background:'+(x.type==='care'?'#dce8f4':'#e6dff0')+';color:#27394d" data-action="ip-combined-open" data-id="'+esc(x.key)+'"><b>'+esc(x.time)+' · '+esc(x.name)+'</b><br>'+esc(x.minutes)+' min. · '+esc(x.people.length)+' dal.</button>';
+ return head('Darbo grafikai','Bendras priežiūros ir užimtumo planavimas')+combinedTabs()+panel('Pasirinktas laikotarpis',controls+'<p>'+events.length+' veiklų · '+Math.round(events.reduce((n,x)=>n+x.minutes,0)/60*10)/10+' val.</p><div style="overflow:auto"><table class="ip-table" style="min-width:'+Math.max(650,days.length*145)+'px"><thead><tr><th>'+ (combinedGroup==='activity'?'Veikla':combinedGroup==='client'?'Gyventojas':'Darbuotojas')+'</th>'+days.map(d=>'<th>'+esc(d.slice(5))+'</th>').join('')+'</tr></thead><tbody>'+[...groups].map(([k,rs])=>'<tr><td><b>'+esc(groupName(k))+'</b></td>'+days.map(d=>'<td>'+rs.filter(x=>x.date===d).map(renderEvent).join('')+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'+(events.length?'':empty('Veiklų nėra','Patvirtinkite ISGP ir suplanuokite užimtumo veiklas.'))+'<p class="ip-muted">Grupinės veiklos su vienodu laiku, darbuotoju, vieta ir pavadinimu rodomos kartu. Grupavimas nėra atskiras patvirtintas užsiėmimo įrašas.</p>');
+}
+function combinedOpen(key){const x=combinedEvents(calendarDates()).find(x=>x.key===key);if(!x)return;if(x.visit){visitDetail(x.visit.id);return}showModal(x.name,'<p>'+esc(x.date+' · '+x.time+' · '+x.minutes+' min.')+'</p><p>'+esc(E(x.worker)?.name||'Nepriskirta')+' · '+esc(x.place||'Vieta nenurodyta')+'</p><h3>Dalyviai</h3>'+x.people.map(y=>'<article class="ip-line"><b>'+esc(C(y.clientId)?.name)+'</b><p>'+esc(y.goal)+'</p><p>'+esc(y.result||'Rezultatas neregistruotas')+'</p>'+button('Registruoti rezultatą','ip-combined-result',y.planId+'|'+y.lineId+'|'+x.date,true)+'</article>').join(''),button('Uždaryti','close'),true)}
+const oldCalendarIP=calendarPage;
+calendarPage=combinedCalendar;
+
 renderAdmin=function(){return ui.page==='individual-plans'?page():oldAdmin()};
 clientDetail=function(id){oldClient(id);if(isAdmin()&&allowedClient(id))document.querySelector('.modal-body')?.insertAdjacentHTML('beforeend',panel('Individualūs globos ir slaugos planai',visible().filter(p=>p.clientId===id).map(p=>'<div class="ip-question">'+esc(p.number)+' '+badge(p)+button('Atidaryti','ip-open',p.id)+'</div>').join('')+button('+ Naujas planas','ip-new',id)))};
 action=async function(a,b={dataset:{}}){if(!a.startsWith('ip-'))return oldAction(a,b);if(!isAdmin())return;const id=b.dataset.id||'',p=current(),z=state();try{
+ if(a==='ip-combined-mode'){combinedMode=id;render();return}
+ if(a==='ip-combined-group'){combinedGroup=id;render();return}
+ if(a==='ip-combined-open'){combinedOpen(id);return}
+ if(a==='ip-combined-result'){const [pid,lid,date]=id.split('|'),plan=visible().find(x=>x.id===pid&&x.status==='Aktyvus'),l=plan?.lines.find(x=>x.id===lid);if(plan&&l){selected=pid;tab='occupation';occTab='results';ui.page='individual-plans';occResultEditor(plan,l,date)}return}
  if(a==='ip-new'){openNew(id);return}
  if(a==='ip-create'){const c=C(v('ip-new-client'))||db.clients.find(x=>allowedClient(x.id));if(!c||!allowedClient(c.id))throw Error('Pirmiausia sukurkite arba pasirinkite klientą.');const em=E(v('ip-new-owner')),type=types.some(t=>t.id===v('ip-new-type'))?v('ip-new-type'):'social',from=v('ip-new-from')||TODAY,review=v('ip-new-review')||dateAdd(from,365);const id=uid(),number=(['home','hospital'].includes(type)?'ISP':'ISGP')+'-'+TODAY.slice(0,4)+'-'+id.slice(0,6).toUpperCase();const record={id,root:id,number,version:1,clientId:c.id,type,owner:em?.id||'',from,review,status:'Juodraštis',info:'',questions:z.settings.questions.slice(),healthFields:z.settings.health.slice(),assessment:{},health:{},lines:[],results:{},history:[]};log(record,'Sukurtas planas');z.records.push(record);selected=id;tab='general';ui.page='individual-plans';closeModal();save();return}
  if(a==='ip-open'){if(!visible().some(x=>x.id===id))return;selected=id;tab='general';ui.page='individual-plans';closeModal();render();return}
