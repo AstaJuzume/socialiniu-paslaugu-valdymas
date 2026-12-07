@@ -46,6 +46,43 @@ function fselect(name,items,val,blank='Pasirinkite'){return select(name,items,va
 function form(title,id,body,action,wide=false){showModal(title,`<form id="${id}"><div class="form-error" role="alert"></div>${body}</form>`,btn('Atšaukti','close')+btn('Išsaugoti',action,'primary'),wide)}
 function currentRate(c,s,date=TODAY){let r=rateAt(s,c.municipalityId,date);return r?money(r.amount)+'/val.':'Įkainis nenustatytas'}
 migrateV2();
+
+function seedDecember2026(){
+ if(db.demoDecember2026)return;
+ let added=0;
+ const clients=db.clients.filter(c=>c.active&&c.services?.length);
+ const workers=db.employees.filter(e=>e.active);
+ const monthly=new Map();
+ for(const v of db.visits)if(v.date.startsWith('2026-12'))monthly.set(v.employeeId,(monthly.get(v.employeeId)||0)+planned(v));
+ for(let d=1;d<=31;d++){
+  const date='2026-12-'+String(d).padStart(2,'0'),weekday=new Date(date+'T12:00:00').getDay();
+  if(weekday===0||weekday===6||['2026-12-24','2026-12-25','2026-12-26'].includes(date)||db.holidays?.includes(date))continue;
+  const existing=db.visits.filter(v=>v.date===date);
+  for(let i=0;i<clients.length;i++){
+   const c=clients[i];if(suspension(c,date)||existing.some(v=>v.clientId===c.id))continue;
+   const candidates=workers.filter(e=>e.branchId===c.branchId&&!db.absences.some(a=>a.employeeId===e.id&&a.from<=date&&a.to>=date));
+   if(!candidates.length)continue;
+   const serviceId=c.services[(d+i)%c.services.length];
+   if(!db.services.some(s=>s.id===serviceId))continue;
+   let chosen=null;
+   for(let j=0;j<candidates.length&&!chosen;j++){
+    const em=candidates[(i+j)%candidates.length];if((monthly.get(em.id)||0)+1.5>(em.capacity||160))continue;
+    for(let k=0;k<5;k++){
+     const hour=8+2*((i+d+k)%5),start=String(hour).padStart(2,'0')+':00',end=String(hour+1).padStart(2,'0')+':30';
+     if(existing.some(v=>(v.employeeId===em.id||v.clientId===c.id)&&v.start<end&&v.end>start))continue;
+     chosen={em,start,end};break;
+    }
+   }
+   if(!chosen)continue;
+   const {em,start,end}=chosen,done=date<TODAY;
+   const v={id:uid(),clientId:c.id,employeeId:em.id,serviceId,date,start,end,status:done?'done':'planned',notes:[],comment:done?'Demonstracinis atliktas vizitas.':'',actualStart:done?new Date(date+'T'+start+':00').toISOString():null,actualEnd:done?new Date(date+'T'+end+':00').toISOString():null,startGPS:null,endGPS:null,signatures:null,replacement:null,rateSnapshot:rateAt(serviceId,c.municipalityId,date)?.amount??null,supplementSnapshot:supplementAt(c,serviceId),demoDecember:true};
+   db.visits.push(v);existing.push(v);monthly.set(em.id,(monthly.get(em.id)||0)+1.5);added++;
+  }
+ }
+ db.demoDecember2026=true;persist();
+}
+
+seedDecember2026();
 navItems.splice(6,1,['rates','briefcase','Paslaugos ir įkainiai'],['tasks','check','Darbų katalogas']);
 navItems.find(n=>n[0]==='notifications')[2]='Vidiniai pranešimai';
 render=function(){checkOperationalAlerts();const admin=isAdmin(),coord=branchScope(),name=ui.role==='admin'?'Administratorius':coord?'Koordinatorius':emp(ui.role).name;const nav=admin?navItems:[['mobile','calendar','Mano grafikas'],['myhistory','clock','Mano vizitai'],['notifications','mail','Pranešimai']];const title=nav.find(n=>n[0]===ui.page)?.[2]||'Darbo aplinka';
