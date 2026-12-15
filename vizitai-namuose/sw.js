@@ -1,0 +1,5 @@
+const CACHE='prodivi-vizitai-namuose-shell-v1';
+const ASSETS=['./','./index.html','./style.css?v=20261215-1','./app.js?v=20261215-1','./v2.js?v=20261215-1','./presales.js','./care-modules.js?v=20261215-1','./individual-plans.js?v=20261215-1','./workflow-fixes.js?v=20261215-1','./icon.svg','./manifest.webmanifest','./icon-192.png','./icon-512.png'];
+self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS.map(url=>new Request(url,{cache:'reload'})))).then(()=>self.skipWaiting()))});
+self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('prodivi-vizitai-namuose-shell')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});
+self.addEventListener('fetch',e=>{if(e.request.method!=='GET'||new URL(e.request.url).origin!==location.origin)return;e.respondWith(fetch(e.request,{cache:'no-store'}).catch(()=>caches.match(e.request).then(r=>r||(e.request.mode==='navigate'?caches.match('./index.html'):Response.error()))))});
